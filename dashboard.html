@@ -47,12 +47,8 @@
         return error ? '!' : n;
       }
 
-      const [parts, completes, suppliers, customers, bomLines, locations, settings] = await Promise.all([
-        count('items', (q) => q.eq('item_type', 'part')),
-        count('items', (q) => q.eq('item_type', 'complete')),
-        count('suppliers'),
+      const [customers, locations, settings] = await Promise.all([
         count('customers'),
-        count('bom_lines'),
         sb.from('locations').select('*').order('id'),
         sb.from('settings').select('*').order('label'),
       ]);
@@ -86,8 +82,7 @@
         [units, 'Units on hand'], [value, 'Inventory value'],
         [onOrder, 'POs on their way'], [owed, 'Owed to suppliers'],
         [openJobs, 'Production jobs open'], [toReorder, 'Items at reorder point'],
-        [parts, 'Parts'], [completes, 'Complete boards'], [bomLines, 'BOM lines'],
-        [suppliers, 'Suppliers'], [customers, 'Customers'],
+        [customers, 'Customers'],
       ];
       document.getElementById('cards').innerHTML = cards.map(([n, label]) =>
         `<div class="card"><div class="num">${esc(n)}</div><div class="lbl">${esc(label)}</div></div>`).join('');

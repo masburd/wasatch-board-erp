@@ -440,7 +440,9 @@
                 min="${toLocalInput(o.started_at)}" max="${localNow()}"></label>
               <button class="btn primary" id="a-complete">Complete order</button>
             </div>
-            <p class="muted" style="margin:10px 0 0">Completing puts the good boards into warehouse stock at the cost of the parts used, and re-averages the board's cost. Parts used on scrapped boards become scrap cost.</p>
+            <p class="muted" style="margin:10px 0 0">Completing puts the good boards into warehouse stock at the cost of the parts used, and re-averages the board's cost. Parts used on scrapped boards become scrap cost.
+              A reworked board takes one new part of the kind named in the reason (a bad bearing gets a new bearing) from warehouse stock, and its cost is added to the job.
+              A scrapped custom board is planned again automatically for its customer.</p>
             <p class="error-text" id="a-error" role="alert"></p></div>`;
           renderEvents();
         } else {
@@ -458,7 +460,7 @@
             `<option value="${esc(r.code)}" ${r.code === e.reason_code ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></td>
           <td><select class="e-disposition" aria-label="What happened">
             <option value="scrap" ${e.disposition === 'scrap' ? 'selected' : ''}>Scrapped (thrown away)</option>
-            <option value="rework" ${e.disposition === 'rework' ? 'selected' : ''}>Reworked (fixed, counts as good)</option>
+            <option value="rework" ${e.disposition === 'rework' ? 'selected' : ''}>Reworked (fixed with a new part, counts as good)</option>
           </select></td>
           <td><button class="btn small e-remove">Remove</button></td>
         </tr>`).join('') || '<tr><td colspan="4" class="muted">No quality problems recorded.</td></tr>';
@@ -524,6 +526,10 @@
             p_order_id: id, p_events: events, p_finished_at: toTimestamp($('a-finish').value),
           });
           message = result.error ? '' : moNumber(id) + ' completed: ' + qty(result.data) + ' good boards into stock.';
+          const job = orders.find((x) => x.order_id === id);
+          if (!result.error && Number(result.data) === 0 && job && /^(Custom build|Remake)/.test(job.note || '')) {
+            message += ' The custom board was scrapped, so a replacement build has been planned for the customer.';
+          }
         } else {
           return;
         }

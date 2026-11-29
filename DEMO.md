@@ -47,7 +47,7 @@ A walk-through that touches all 12 required capabilities, about 20 minutes. Rehe
 ## 5. Production quality (2 min) — capability 6
 
 1. **Production → New production order**: `WBC-2001`, quantity 5. The parts table shows what is needed and whether Orem has enough. **Save and issue parts now**.
-2. Complete it with 1 scrapped (Cracked deck) and 1 reworked (Grip tape misapplied): 4 good, final yield 80%, first-pass yield 60%. The scrapped board's parts become scrap cost.
+2. Complete it with 1 scrapped (Cracked deck) and 1 reworked (Grip tape misapplied): 4 good, final yield 80%, first-pass yield 60%. The scrapped board's parts become scrap cost; the reworked board took a new grip tape sheet from stock, and its cost is in the job. (A scrapped custom board is planned again automatically for its customer.)
 3. **Production report** tab, last 365 days: yields, scrap rate, scrap by reason, build time.
 
 ## 6. Purchasing and suppliers (3 min) — capability 7

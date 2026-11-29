@@ -44,6 +44,7 @@ School project (GSCM 401): a working mini-ERP for a fictional Utah skateboard co
 | 16 | `sql/16_test_history.sql` | Yes (user saw history on 2026-11-25) |
 | 17 | `sql/17_test_history_simple.sql` | Yes (2026-11-25) |
 | 18 | `sql/18_financials_speed.sql` | Yes (2026-11-25; Financials loads now). pnl and inventory_turnover are security definer with a staff check inside |
+| 19 | `sql/19_portal_one_cart.sql` | **Not yet** (written 2026-11-29). The shop's Place order button needs it |
 
 Keep this table current whenever a SQL file is added or the user confirms a run.
 
@@ -91,6 +92,7 @@ Keep this table current whenever a SQL file is added or the user confirms a run.
 - Portal flow: `signup.html` creates the login (trigger gives it a `customer` profile) → `portal.html` asks for name and home store → `portal_register` creates a `customers` row (`P-001`…) linked by `auth_user_id`. Sign-ups are never linked to the seeded customers, because an unconfirmed email proves nothing. `index.html` sends staff to the dashboard and everyone else to the portal.
 - `portal_setup()` returns tax rate, assembly fee, locations, sellable items with prices, and the build rules in one JSON answer. `portal_place_order` creates a `portal` sales order as `placed` (no stock moves; staff fulfil it on Sales Orders). `portal_my_orders` and `portal_cancel_order` cover the customer's own orders.
 - Custom build: `portal_place_custom_order` checks each choice against `build_options`, adds `build_auto_adds`, prices it at parts + `assembly_fee`, creates a sales order line for `WBC-3000` and a planned production order (qty 1) with its own component rows, `sales_order_line_id` and `destination_location_id` = pickup store. Staff issue and complete it on Production; completion receives the board at the store; staff then fulfil the sales order there.
+- One cart (2026-11-29, `sql/19`): custom boards go into the same cart as shop items (localStorage `{items, builds}`, max 5 boards). `portal_checkout(location, lines, builds, date, note)` places the whole cart as one sales order; each build is added by the internal helper `wbc_add_custom_build` (WBC-3000 line + planned production order with its own parts). `portal_place_order` and `portal_place_custom_order` still exist but the page no longer calls them.
 - `planned_job_parts` view (in `sql/11`) gives the parts planned production orders will take: component rows if the order has them (custom), otherwise BOM × quantity. Both MRP functions use it, so custom builds count as direct component demand.
 - The portal cart lives in the browser's localStorage until the order is placed. Customers get realtime only on `inventory_levels`; "My orders" refreshes on open, on the Refresh button and when stock changes.
 - Timestamps are shown with `WBC.dateOf` (viewer's time zone); plain dates with `WBC.date`.

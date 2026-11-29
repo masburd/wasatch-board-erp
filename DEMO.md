@@ -39,7 +39,7 @@ A walk-through that touches all 12 required capabilities, about 20 minutes. Rehe
 ## 4. Build Your Own Board (3 min) — wow factor, capability 6
 
 1. Device C → **Build Your Own Board**. Pick the Cruiser deck: only soft wheels are offered. Pick Longboard: only longboard trucks and wheels. Point out the box, hardware and riser pads added automatically, and the price = parts + $10 assembly.
-2. Order a Street 8.0" build for Provo.
+2. Build a Street 8.0" board → **Add this board to cart** (add a Skate Tool from the Shop too, if you like). Cart: one subtotal and one tax for everything → pick Provo → **Place order for pickup**. It is one order.
 3. Laptop A → **MRP → Order now**: its parts now count under "For planned jobs".
 4. **Production**: the planned Custom Board order with the chosen parts. **Issue parts** (parts leave Orem stock), then **Complete** with 0 scrap. The board is received at Provo at the cost of the parts used.
 5. **Sales Orders**: fulfil and close it.

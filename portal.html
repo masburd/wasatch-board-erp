@@ -69,7 +69,6 @@
             <label>3. Wheels <select id="b-wheels"></select></label>
             <label>4. Bearings <select id="b-bearings"></select></label>
             <label>5. Grip tape <select id="b-grip"></select></label>
-            <label>Pick up at <select id="b-store"></select></label>
           </div>
           <h3 style="margin:18px 0 8px">Your board</h3>
           <div class="table-wrap"><table>
@@ -78,9 +77,10 @@
             <tfoot id="b-foot"></tfoot>
           </table></div>
           <p class="error-text" id="b-error" role="alert"></p>
-          <div class="form-actions"><button class="btn primary" id="b-order">Order this board</button></div>
+          <div class="form-actions"><button class="btn primary" id="b-add">Add this board to cart</button></div>
           <p class="muted">We assemble custom boards in our Orem workshop and send them to your store.
-            The hardware, riser pads and box are added for you, based on the deck and wheels.</p>
+            The hardware, riser pads and box are added for you, based on the deck and wheels.
+            You choose the pickup store and see the tax in the cart, together with anything else you are buying.</p>
         </div>
       </div>
 
@@ -101,7 +101,8 @@
           </div>
           <p class="error-text" id="cart-error" role="alert"></p>
           <div class="form-actions"><button class="btn primary" id="c-place">Place order for pickup</button></div>
-          <p class="muted">You pay when you pick up. Tax is added at the rate shown.</p>
+          <p class="muted">You pay when you pick up. Tax is added at the rate shown. Everything in the cart is one order,
+            including custom boards.</p>
         </div>
       </div>
 
@@ -161,7 +162,8 @@
 
       let customer = null;
       let stock = new Map();    // "itemId:locationId" -> quantity on hand
-      let cart = new Map();     // item id -> quantity
+      let cart = new Map();     // item id -> quantity (shop items)
+      let builds = [];          // custom boards in the cart: { deck_id, trucks_id, wheels_id, bearings_id, grip_id }
       const onHand = (itemId, locationId) => stock.get(itemId + ':' + locationId) || 0;
 
       async function loadCustomer() {
@@ -238,18 +240,24 @@
       // ---------------- cart ----------------
       // The cart is kept in this browser only until the order is placed.
       const cartKey = 'wbc-cart-' + session.user.id;
-      function saveCart() { try { localStorage.setItem(cartKey, JSON.stringify([...cart])); } catch (e) { /* private window */ } }
+      function saveCart() {
+        try { localStorage.setItem(cartKey, JSON.stringify({ items: [...cart], builds })); } catch (e) { /* private window */ }
+      }
       function loadCart() {
-        try { cart = new Map(JSON.parse(localStorage.getItem(cartKey) || '[]').filter(([id]) => itemById.has(id))); }
-        catch (e) { cart = new Map(); }
+        try {
+          const saved = JSON.parse(localStorage.getItem(cartKey) || '{}');
+          const savedItems = Array.isArray(saved) ? saved : (saved.items || []);   // older carts were a plain list
+          cart = new Map(savedItems.filter(([id]) => itemById.has(id)));
+          builds = (saved.builds || []).filter((b) => buildParts(b).length);
+        } catch (e) { cart = new Map(); builds = []; }
       }
 
       function renderCart() {
         const storeId = Number($('c-store').value);
-        const units = [...cart.values()].reduce((sum, n) => sum + n, 0);
+        const units = [...cart.values()].reduce((sum, n) => sum + n, 0) + builds.length;
         $('cart-tab').textContent = units ? `Cart (${units})` : 'Cart';
         let subtotal = 0;
-        $('cart-body').innerHTML = [...cart].map(([id, n]) => {
+        const itemRows = [...cart].map(([id, n]) => {
           const item = itemById.get(id);
           subtotal += n * Number(item.price);
           const here = onHand(id, storeId);
@@ -262,13 +270,26 @@
             <td class="num"><input class="qty cart-qty" type="number" min="1" max="99" step="1" value="${n}" aria-label="Quantity of ${esc(item.name)}"></td>
             <td class="num">${money(n * Number(item.price))}</td><td>${note}</td>
             <td><button class="btn small remove-btn">Remove</button></td></tr>`;
-        }).join('') || '<tr><td colspan="6" class="muted">Your cart is empty. Add something from the Shop tab.</td></tr>';
+        });
+        // Custom boards: one row each, price = parts + assembly fee (the database works it out again).
+        const buildRows = builds.map((b, index) => {
+          const price = buildPrice(b);
+          subtotal += price;
+          return `<tr data-build="${index}">
+            <td><strong>Custom Board</strong><br><span class="muted">${esc(buildParts(b).map((p) => p.item.name).join(', '))}</span></td>
+            <td class="num">${money(price)}</td><td class="num">1</td><td class="num">${money(price)}</td>
+            <td>Built in our Orem workshop, then sent to this store</td>
+            <td><button class="btn small remove-build-btn">Remove</button></td></tr>`;
+        });
+        $('cart-body').innerHTML = itemRows.concat(buildRows).join('')
+          || '<tr><td colspan="6" class="muted">Your cart is empty. Add something from the Shop tab or build your own board.</td></tr>';
         const tax = Math.round(subtotal * taxRate * 100) / 100;
-        $('cart-foot').innerHTML = cart.size ? `
+        const filled = cart.size + builds.length > 0;
+        $('cart-foot').innerHTML = filled ? `
           <tr><td colspan="3">Subtotal</td><td class="num">${money(subtotal)}</td><td colspan="2"></td></tr>
           <tr><td colspan="3">Sales tax (${(taxRate * 100).toFixed(2)}%)</td><td class="num">${money(tax)}</td><td colspan="2"></td></tr>
           <tr><td colspan="3">Total to pay at pickup</td><td class="num">${money(subtotal + tax)}</td><td colspan="2"></td></tr>` : '';
-        $('c-place').disabled = !cart.size;
+        $('c-place').disabled = !filled;
       }
       $('c-store').addEventListener('change', renderCart);
       $('cart-body').addEventListener('change', (event) => {
@@ -279,22 +300,26 @@
       });
       $('cart-body').addEventListener('click', (event) => {
         const button = event.target.closest('.remove-btn');
-        if (!button) return;
-        cart.delete(Number(button.closest('[data-item]').dataset.item));
+        const buildButton = event.target.closest('.remove-build-btn');
+        if (button) cart.delete(Number(button.closest('[data-item]').dataset.item));
+        else if (buildButton) builds.splice(Number(buildButton.closest('[data-build]').dataset.build), 1);
+        else return;
         saveCart(); renderCart();
       });
       $('c-place').addEventListener('click', async () => {
         $('cart-error').textContent = '';
         $('c-place').disabled = true;
-        const { data, error } = await sb.rpc('portal_place_order', {
+        // The whole cart (shop items and custom boards) is placed as one order.
+        const { data, error } = await sb.rpc('portal_checkout', {
           p_location_id: Number($('c-store').value),
           p_lines: [...cart].map(([item_id, n]) => ({ item_id, qty: n })),
+          p_builds: builds,
           p_requested_date: $('c-date').value || null,
           p_note: $('c-note').value.trim() || null,
         });
         $('c-place').disabled = false;
         if (error) { $('cart-error').textContent = explain(error); return; }
-        cart = new Map(); saveCart(); $('c-note').value = ''; $('c-date').value = '';
+        cart = new Map(); builds = []; saveCart(); $('c-note').value = ''; $('c-date').value = '';
         renderCart();
         toast('Order ' + soNumber(data) + ' placed.');
         showTab('orders');
@@ -317,51 +342,46 @@
           `<option value="${i.id}" ${i.id === keep ? 'selected' : ''}>${esc(i.name)} · ${money(i.price)}</option>`).join('');
       }
 
-      function buildParts() {
-        const deckId = Number($('b-deck').value), wheelId = Number($('b-wheels').value);
-        const chosen = [['Deck', deckId], ['Trucks', Number($('b-trucks').value)], ['Wheels', wheelId],
-          ['Bearings', Number($('b-bearings').value)], ['Grip tape', Number($('b-grip').value)]]
+      // The board picked on screen right now.
+      function currentBuild() {
+        return { deck_id: Number($('b-deck').value), trucks_id: Number($('b-trucks').value),
+          wheels_id: Number($('b-wheels').value), bearings_id: Number($('b-bearings').value), grip_id: Number($('b-grip').value) };
+      }
+
+      // A board's full parts list: the five choices plus the automatic extras.
+      function buildParts(b) {
+        const chosen = [['Deck', b.deck_id], ['Trucks', b.trucks_id], ['Wheels', b.wheels_id],
+          ['Bearings', b.bearings_id], ['Grip tape', b.grip_id]]
           .map(([why, id]) => ({ why: 'Your choice: ' + why.toLowerCase(), item: itemById.get(id) }));
-        const extras = autoAdds.filter((a) => a.deck_item_id === deckId && a.wheel_item_id === wheelId)
+        const extras = autoAdds.filter((a) => a.deck_item_id === b.deck_id && a.wheel_item_id === b.wheels_id)
           .map((a) => ({ why: 'Added automatically for this deck and wheels', item: itemById.get(a.item_id) }));
         return chosen.concat(extras).filter((p) => p.item);
       }
+      const buildPrice = (b) => buildParts(b).reduce((sum, p) => sum + Number(p.item.price), 0) + assemblyFee;
 
       function renderBuild() {
         if (!deckIds.length) { $('b-body').innerHTML = '<tr><td colspan="4" class="muted">Custom builds are not available.</td></tr>'; return; }
-        const parts = buildParts();
+        const parts = buildParts(currentBuild());
         const total = parts.reduce((sum, p) => sum + Number(p.item.price), 0);
         $('b-body').innerHTML = parts.map((p) => `<tr>
           <td>${esc(p.item.name)}</td><td class="muted">${esc(p.why)}</td>
           <td>${warehouse ? stockCell(p.item.id, warehouse.id) : ''}</td>
           <td class="num">${money(p.item.price)}</td></tr>`).join('');
-        const tax = Math.round((total + assemblyFee) * taxRate * 100) / 100;
         $('b-foot').innerHTML = `
           <tr><td colspan="3">Parts</td><td class="num">${money(total)}</td></tr>
           <tr><td colspan="3">Assembly fee</td><td class="num">${money(assemblyFee)}</td></tr>
-          <tr><td colspan="3">Your custom board</td><td class="num">${money(total + assemblyFee)}</td></tr>
-          <tr><td colspan="3">Sales tax (${(taxRate * 100).toFixed(2)}%)</td><td class="num">${money(tax)}</td></tr>
-          <tr><td colspan="3">Total to pay at pickup</td><td class="num">${money(total + assemblyFee + tax)}</td></tr>`;
+          <tr><td colspan="3">Your custom board (before tax)</td><td class="num">${money(total + assemblyFee)}</td></tr>`;
       }
 
       $('b-deck').addEventListener('change', () => { SLOTS.forEach(fillSlot); renderBuild(); });
       SLOTS.forEach((slot) => $('b-' + slot).addEventListener('change', renderBuild));
-      $('b-order').addEventListener('click', async () => {
+      $('b-add').addEventListener('click', () => {
         $('b-error').textContent = '';
-        $('b-order').disabled = true;
-        const { data, error } = await sb.rpc('portal_place_custom_order', {
-          p_location_id: Number($('b-store').value),
-          p_deck_id: Number($('b-deck').value),
-          p_trucks_id: Number($('b-trucks').value),
-          p_wheels_id: Number($('b-wheels').value),
-          p_bearings_id: Number($('b-bearings').value),
-          p_grip_id: Number($('b-grip').value),
-          p_note: null,
-        });
-        $('b-order').disabled = false;
-        if (error) { $('b-error').textContent = explain(error); return; }
-        toast('Custom board ordered: ' + soNumber(data) + '.');
-        showTab('orders');
+        if (builds.length >= 5) { $('b-error').textContent = 'Up to 5 custom boards per order, please.'; return; }
+        builds.push(currentBuild());
+        saveCart(); renderCart();
+        toast('Custom board added to your cart.');
+        showTab('cart');
       });
 
       // ---------------- my orders ----------------
@@ -440,7 +460,6 @@
         if (!customer) return;
         const home = customer.home_location_id;
         $('c-store').innerHTML = storeOptions(home);
-        $('b-store').innerHTML = storeOptions(home);
         $('c-date').min = today();
         $('category').innerHTML = '<option value="">Everything</option>' +
           [...new Set(items.map((i) => i.category))].map((c) => `<option value="${esc(c)}">${esc(CATEGORY[c] || c)}</option>`).join('');

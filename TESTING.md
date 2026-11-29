@@ -188,8 +188,8 @@ Make sure Provo has at least 1 Street Complete 8.0" and 1 Skate Tool (transfer f
 - [ ] **N4. My orders.** The order shows "Ready for pickup" (or an expected date for anything the store lacks).
 - [ ] **N5. Rules.** Build Your Own Board: Cruiser deck → only Soft Cruiser wheels. Longboard deck → only Longboard trucks, wheels and grip.
 - [ ] **N6. Price.** Street Deck 8.0", Standard Trucks, Street Wheels, ABEC-7 Bearings, Grip Tape Sheet: box and 1" hardware are added. Parts **$181.00** + $10.00 assembly = **$191.00**. Switch wheels to Soft Cruiser: riser pads and 1.25" hardware replace the 1" hardware.
-- [ ] **N7.** Order the Street 8.0" build for Provo. My orders: "Custom Board", the chosen parts, "Workshop: waiting to be built".
-- [ ] **N8. Staff side.** Sales Orders shows both portal orders. MRP → Order now: the build's parts appear under "For planned jobs". Production: a planned "Custom Board" order with those 7 parts.
+- [ ] **N7. One cart.** Switch back to the Street 8.0" build → **Add this board to cart**. The Cart shows the Custom Board ($191.00, with its parts listed) together with anything else in the cart, under one subtotal and one tax. Pick Provo → **Place order for pickup**. My orders: **one** order with the Custom Board line (chosen parts, "Workshop: waiting to be built") and any shop items.
+- [ ] **N8. Staff side.** Sales Orders shows the portal orders. MRP → Order now: the build's parts appear under "For planned jobs". Production: a planned "Custom Board" order with those 7 parts.
 - [ ] **N9.** Issue it, complete it with no scrap: the Custom Board is received **at Provo**. Fulfil and close the sales order. Customer's My orders → Refresh: "Picked up".
 - [ ] **N10. Cancel.** Customer places another small order and cancels it from My orders: Cancelled.
 - [ ] **N11. Security.** As the customer, open `…/dashboard.html`, `…/financials.html`, `…/items.html`: each says "Staff access needed".

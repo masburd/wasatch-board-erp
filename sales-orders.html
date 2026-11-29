@@ -116,7 +116,10 @@
         on_order: 'On order from the supplier',
         reorder: 'Needs a purchase order',
         build: 'Needs a production order',
+        remake: 'Custom build was scrapped: remake needed',
       };
+      // What a waiting line needs, in words. A custom board waits for its own build.
+      const needs = (l) => (l.build_state === 'building' ? 'Custom build planned or in progress' : NEEDS[l.availability]);
 
       let orders = [];       // rows from sales_order_totals
       let openLines = [];    // rows from open_order_lines (everything still waiting)
@@ -128,6 +131,7 @@
         const lines = openLines.filter((l) => l.order_id === o.order_id);
         if (!lines.length) return '';
         const ready = lines.filter((l) => l.availability === 'ready').length;
+        if (lines.some((l) => l.availability === 'remake')) return '<br><span class="bad-text" style="font-size:12px">Remake needed</span>';
         if (ready === lines.length) return '<br><span class="ok-text" style="font-size:12px">Ready to fulfil</span>';
         if (ready > 0) return '<br><span class="muted" style="font-size:12px">Partly ready</span>';
         return '<br><span class="bad-text" style="font-size:12px">Waiting for stock</span>';
@@ -229,7 +233,7 @@
             <td>${esc(locCode(l.location_id))}</td>
             <td class="num">${qty(l.qty_open)}</td>
             <td class="num">${qty(l.on_hand_here)}</td>
-            <td>${esc(NEEDS[l.availability])}</td>
+            <td>${esc(needs(l))}</td>
             <td class="nowrap">${esc(date(l.est_available_date))}</td>
           </tr>`;
         }).join('') || '<tr><td colspan="8" class="muted">No backorders: every open order line can be filled from stock.</td></tr>';
@@ -378,7 +382,10 @@
           if (open) {
             availability = open.availability === 'ready'
               ? '<span class="ok-text">In stock: ready to fulfil</span>'
-              : `<span class="bad-text">Backorder</span> · ${esc(NEEDS[open.availability])} · est. ${esc(date(open.est_available_date))}`;
+              : open.availability === 'remake'
+                ? `<span class="bad-text">${esc(NEEDS.remake)}</span>
+                   <button class="btn small" data-remake="${l.line_id}">Remake</button>`
+                : `<span class="bad-text">Backorder</span> · ${esc(needs(open))} · est. ${esc(date(open.est_available_date))}`;
           }
           return `<tr>
             <td class="nowrap">${esc(item.sku)}</td><td>${esc(item.name)}</td>
@@ -436,6 +443,18 @@
         button.disabled = false;
         if (result.error) { $('d-error').textContent = result.error.message; return; }
         toast(message);
+        await loadOrders();
+      });
+
+      // Remake: a new planned production order with the same parts, for this line.
+      $('d-body').addEventListener('click', async (event) => {
+        const button = event.target.closest('[data-remake]');
+        if (!button) return;
+        button.disabled = true;
+        const { data, error } = await sb.rpc('remake_custom_build', { p_line_id: Number(button.dataset.remake) });
+        button.disabled = false;
+        if (error) { $('d-error').textContent = error.message; return; }
+        toast('Remake planned: ' + WBC.moNumber(data) + '. Issue and complete it on Production.');
         await loadOrders();
       });
 

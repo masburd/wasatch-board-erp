@@ -394,7 +394,8 @@
         if (waiting.length && waiting.every((l) => l.availability === 'ready')) return ['Ready for pickup', 'received'];
         return ['Being prepared', 'sent'];
       }
-      const BUILD = { planned: 'waiting to be built', in_progress: 'being built now', completed: 'built', cancelled: 'cancelled' };
+      const BUILD = { planned: 'waiting to be built', in_progress: 'being built now', completed: 'built', cancelled: 'cancelled',
+        scrapped: 'a part failed our quality check, so we are building it again', rebuilding: 'being rebuilt after a quality check' };
 
       async function loadOrders() {
         const { data, error } = await sb.rpc('portal_my_orders');

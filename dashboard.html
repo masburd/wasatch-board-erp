@@ -77,15 +77,20 @@
       const salesToday = sales.error ? '!' : WBC.money(sales.data.reduce((sum, o) => sum + Number(o.revenue), 0));
       const ordersToday = sales.error ? '!' : sales.data.length;
 
+      // Each card is a link to the page where its number comes from.
       const cards = [
-        [salesToday, 'Sales today (before tax)'], [ordersToday, 'Orders today'],
-        [units, 'Units on hand'], [value, 'Inventory value'],
-        [onOrder, 'POs on their way'], [owed, 'Owed to suppliers'],
-        [openJobs, 'Production jobs open'], [toReorder, 'Items at reorder point'],
-        [customers, 'Customers'],
+        [salesToday, 'Sales today (before tax)', 'reports.html'],
+        [ordersToday, 'Orders today', 'sales-orders.html'],
+        [units, 'Units on hand', 'inventory.html'],
+        [value, 'Inventory value', 'financials.html'],
+        [onOrder, 'POs on their way', 'purchasing.html?status=sent'],
+        [owed, 'Owed to suppliers', 'purchasing.html?status=received'],
+        [openJobs, 'Production jobs open', 'production.html'],
+        [toReorder, 'Items at reorder point', 'review.html'],
+        [customers, 'Customers', 'sales-orders.html'],
       ];
-      document.getElementById('cards').innerHTML = cards.map(([n, label]) =>
-        `<div class="card"><div class="num">${esc(n)}</div><div class="lbl">${esc(label)}</div></div>`).join('');
+      document.getElementById('cards').innerHTML = cards.map(([n, label, href]) =>
+        `<a class="card card-link" href="${href}"><div class="num">${esc(n)}</div><div class="lbl">${esc(label)}</div></a>`).join('');
 
       if (locations.error || settings.error) {
         WBC.toast((locations.error || settings.error).message, true);

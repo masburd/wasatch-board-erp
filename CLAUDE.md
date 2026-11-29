@@ -44,9 +44,9 @@ School project (GSCM 401): a working mini-ERP for a fictional Utah skateboard co
 | 16 | `sql/16_test_history.sql` | Yes (user saw history on 2026-11-25) |
 | 17 | `sql/17_test_history_simple.sql` | Yes (2026-11-25) |
 | 18 | `sql/18_financials_speed.sql` | Yes (2026-11-25; Financials loads now). pnl and inventory_turnover are security definer with a staff check inside |
-| 19 | `sql/19_portal_one_cart.sql` | **Not yet** (written 2026-11-29). The shop's Place order button needs it |
-| 20 | `sql/20_custom_board_tracking.sql` | **Not yet** (written 2026-11-29). Replaces `open_order_lines`, `fulfill_sales_order`, `cancel_sales_order`, `portal_my_orders` and `wbc_post_movement`: if sql/08, 04 or 14 is ever re-run, run 20 again after it |
-| 21 | `sql/21_rework_parts_and_remake.sql` | **Not yet** (written 2026-11-29). Replaces `complete_production_order` (from sql/09): re-run 21 after 09 if 09 is ever re-run |
+| 19 | `sql/19_portal_one_cart.sql` | Yes (2026-11-29, one-cart checkout works) |
+| 20 | `sql/20_custom_board_tracking.sql` | Yes (2026-11-29, remake tested). Replaces `open_order_lines`, `fulfill_sales_order`, `cancel_sales_order`, `portal_my_orders` and `wbc_post_movement`: if sql/08, 04 or 14 is ever re-run, run 20 again after it |
+| 21 | `sql/21_rework_parts_and_remake.sql` | Yes (2026-11-29, user confirmed it works). Replaces `complete_production_order` (from sql/09): re-run 21 after 09 if 09 is ever re-run |
 
 Keep this table current whenever a SQL file is added or the user confirms a run.
 

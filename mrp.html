@@ -85,10 +85,16 @@
     <div class="panel">
       <h2>Shortage warnings</h2>
       <div id="warn-body"><p class="muted">Loading…</p></div>
+      <p class="error-text" id="move-error" role="alert"></p>
+      <div class="form-actions">
+        <button class="btn primary" id="move-btn" hidden>Transfer available parts</button>
+      </div>
       <p class="muted">Step 2 counts stock at all three locations and every open purchase order, whenever it is due. These
         checks look for what that can hide: parts missing at the warehouse, where boards are built, and parts that run
         short before a purchase order arrives (from the weekly plan, up to 4 weeks ahead). They do not change the
-        numbers in step 2.</p>
+        numbers in step 2. The transfer button moves parts the stores have, only as many as planned jobs are missing, taking
+        from the store with the most first. It shows the list before anything moves. It cannot fix parts nobody has or a late
+        purchase order.</p>
     </div>
 
     <div class="panel">
@@ -166,19 +172,20 @@
       let weeklyDone = false;    // the same for the weekly plan
 
       async function loadChecks() {
-        const [whRes, jobRes, stockRes, lineRes, poRes] = await Promise.all([
-          sb.from('locations').select('id, code').eq('type', 'warehouse').order('id').limit(1).maybeSingle(),
+        const [locRes, jobRes, stockRes, lineRes, poRes] = await Promise.all([
+          sb.from('locations').select('id, code, type').order('id'),
           sb.from('planned_job_parts').select('item_id, qty'),
           sb.from('inventory_levels').select('item_id, location_id, qty_on_hand'),
           sb.from('po_line_status').select('po_id, item_id, qty_open').gt('qty_open', 0),
           sb.from('purchase_orders').select('id, expected_date').eq('status', 'sent'),
         ]);
-        const failed = [whRes, jobRes, stockRes, lineRes, poRes].some((r) => r.error) || !whRes.data;
+        const warehouse = (locRes.data || []).find((l) => l.type === 'warehouse');
+        const failed = [locRes, jobRes, stockRes, lineRes, poRes].some((r) => r.error) || !warehouse;
         checks = failed ? null : {
-          warehouse: whRes.data,
+          warehouse,
+          stores: locRes.data.filter((l) => l.type === 'store'),
           jobNeed: new Map(jobRes.data.map((j) => [j.item_id, Number(j.qty)])),
-          atWarehouse: new Map(stockRes.data.filter((l) => l.location_id === whRes.data.id)
-            .map((l) => [l.item_id, Number(l.qty_on_hand)])),
+          stock: new Map(stockRes.data.map((l) => [l.item_id + '@' + l.location_id, Number(l.qty_on_hand)])),
           openLines: lineRes.data,
           expected: new Map(poRes.data.map((po) => [po.id, po.expected_date])),
         };
@@ -186,22 +193,108 @@
         renderWarnings();
       }
 
+      const stockAt = (itemId, locationId) => checks.stock.get(itemId + '@' + locationId) || 0;
+
+      // How many of a part planned jobs need, how many the warehouse is short,
+      // and which stores can send some (the store with the most goes first).
+      function warehouseShortage(part) {
+        const need = checks.jobNeed.get(part.item_id) || 0;
+        const have = stockAt(part.item_id, checks.warehouse.id);
+        const short = Math.max(0, need - have);
+        let left = short;
+        const moves = checks.stores
+          .map((store) => ({ store, has: stockAt(part.item_id, store.id) }))
+          .sort((x, y) => y.has - x.has)
+          .map((m) => {
+            const amount = Math.min(left, Math.max(0, m.has));
+            left -= amount;
+            return { ...m, amount };
+          })
+          .filter((m) => m.amount > 0);
+        return { need, have, short, moves, stillShort: left };
+      }
+
       // Warning 1: planned jobs need more of a part than the warehouse has.
       function warehouseWarning(part) {
-        const need = checks.jobNeed.get(part.item_id) || 0;
-        const have = checks.atWarehouse.get(part.item_id) || 0;
-        const short = need - have;
+        const { need, have, short, moves, stillShort } = warehouseShortage(part);
         if (short <= 0) return null;
         const code = checks.warehouse.code;
-        const inStores = Math.max(0, Number(part.on_hand) - have);
-        const move = Math.min(short, inStores);
-        let action = move > 0
-          ? `Transfer ${qty(move)} to ${code} (the stores have ${qty(inStores)}).`
+        let action = moves.length
+          ? `Transfer ${qty(short - stillShort)} to ${code}: `
+            + moves.map((m) => `${qty(m.amount)} from ${m.store.code} (has ${qty(m.has)})`).join(', ') + '.'
           : 'The stores have none to transfer.';
-        if (short > move) {
-          action += ` Still short ${qty(short - move)}: wait for or order more, or build fewer boards.`;
+        if (stillShort > 0) {
+          action += ` Still short ${qty(stillShort)}: wait for or order more, or build fewer boards.`;
         }
         return { problem: `Planned jobs need ${qty(need)}; ${code} has ${qty(have)}. Short ${qty(short)} at ${code}.`, action };
+      }
+
+      // Every transfer the warnings suggest, grouped into one transfer per store.
+      function transferPlan() {
+        return checks.stores.map((store) => ({
+          store,
+          lines: parts.flatMap((part) => warehouseShortage(part).moves
+            .filter((m) => m.store.id === store.id)
+            .map((m) => ({ item_id: part.item_id, sku: part.sku, name: part.name, qty: m.amount }))),
+        })).filter((t) => t.lines.length);
+      }
+
+      let moving = false;   // true while the button is working, so it cannot be clicked twice
+
+      $('move-btn').addEventListener('click', async () => {
+        if (moving) return;
+        moving = true;
+        $('move-btn').disabled = true;
+        $('move-error').textContent = '';
+        try {
+          $('move-error').textContent = await moveParts();
+        } finally {
+          moving = false;
+          $('move-btn').disabled = false;
+        }
+      });
+
+      // Posts the suggested transfers after the user confirms. Returns an
+      // error message, or '' if all is well. Each store's transfer is one
+      // post_transfer call, the same function the Inventory page uses.
+      async function moveParts() {
+        const failed = 'The latest stock could not be loaded, so nothing was moved. Try again.';
+        await loadChecks();                       // use the latest stock, not what was on screen
+        if (!checks) return failed;
+        const code = checks.warehouse.code;
+        const plan = transferPlan();
+        if (!plan.length) return 'There is nothing left to transfer.';
+
+        const list = plan.map((t) => `${t.store.code} to ${code}:\n`
+          + t.lines.map((l) => `  ${qty(l.qty)} x ${l.sku} ${l.name}`).join('\n')).join('\n\n');
+        if (!window.confirm(`Post these transfers?\n\n${list}\n\nCheck that the stores can spare these parts.`)) return '';
+
+        // Someone else may have moved stock while the list was open.
+        await loadChecks();
+        if (!checks) return failed;
+        if (JSON.stringify(transferPlan()) !== JSON.stringify(plan)) {
+          return 'Stock or planned jobs changed while you were checking the list, so nothing was moved. Click the button again to see the new list.';
+        }
+
+        const posted = [];
+        let problem = '';
+        for (const t of plan) {
+          const { data, error } = await sb.rpc('post_transfer', {
+            p_from_location_id: t.store.id,
+            p_to_location_id: checks.warehouse.id,
+            p_lines: t.lines.map((l) => ({ item_id: l.item_id, qty: l.qty })),
+            p_note: 'From MRP: parts for planned jobs',
+          });
+          if (error) {
+            problem = `The transfer from ${t.store.code} was not posted: ${error.message}`
+              + (posted.length ? ` (${posted.join(', ')} was posted.)` : '');
+            break;
+          }
+          posted.push(`TR-${String(data).padStart(5, '0')} from ${t.store.code}`);
+        }
+        if (posted.length) toast('Posted ' + posted.join(' and ') + '.');
+        await Promise.all([load(), loadWeekly()]);
+        return problem;
       }
 
       // Warning 2: step 2 counts a purchase order that arrives after the part runs short.
@@ -233,6 +326,9 @@
 
       function renderWarnings() {
         if (!checksDone || !weeklyDone) return;   // still loading
+        const toMove = checks ? transferPlan().flatMap((t) => t.lines).reduce((sum, l) => sum + l.qty, 0) : 0;
+        $('move-btn').hidden = toMove === 0;
+        if (checks) $('move-btn').textContent = `Transfer available parts to ${checks.warehouse.code} (${qty(toMove)})`;
         if (!checks || !weekly.length) {
           $('warn-body').innerHTML = '<p class="bad-text">The shortage checks could not be loaded. Refresh the page to try again.</p>';
           return;

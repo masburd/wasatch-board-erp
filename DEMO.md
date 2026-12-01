@@ -66,7 +66,7 @@ Put the values back afterwards.
 
 ## 8. Planning and money (3 min) — capabilities 8, 9, 10
 
-1. **MRP → Weekly plan**: four weeks; for each item gross need, scheduled receipts, planned order, order-by date and projected stock. Boards are planned first and drive the parts below them.
+1. **MRP → Weekly plan**: four weeks; for each item gross need, scheduled receipts, planned order, order-by date and projected stock. Boards are planned first and drive the parts below them. On **Order now**, **Shortage warnings** shows parts to transfer to Orem for planned jobs, and POs that will arrive too late.
 2. **Financials**: P&L for the last 365 days (revenue → net sales → gross profit → profit after scrap, write-offs and count losses), monthly table with the summer peak and the December spike, inventory valuation by location, turnover. Switch to "Last 30 days".
 3. Optional realtime proof: keep Financials open on Laptop B and ring up one more POS sale on Laptop A; revenue goes up.
 4. **Reports**: sales by week, top sellers, low stock with order-by dates.

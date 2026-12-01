@@ -83,6 +83,15 @@
     </div>
 
     <div class="panel">
+      <h2>Shortage warnings</h2>
+      <div id="warn-body"><p class="muted">Loading…</p></div>
+      <p class="muted">Step 2 counts stock at all three locations and every open purchase order, whenever it is due. These
+        checks look for what that can hide: parts missing at the warehouse, where boards are built, and parts that run
+        short before a purchase order arrives (from the weekly plan, up to 4 weeks ahead). They do not change the
+        numbers in step 2.</p>
+    </div>
+
+    <div class="panel">
       <h2>Step 2 · Parts to buy</h2>
       <div class="table-wrap"><table>
         <thead><tr>
@@ -141,11 +150,103 @@
         const error = parentRes.error || partRes.error;
         if (error) {
           toast(error.message + ' — has sql/11_planning.sql been run?', true);
+          checks = null; checksDone = true;
+          renderWarnings();
           return;
         }
         parents = parentRes.data;
         parts = partRes.data;
         render();
+        await loadChecks();
+      }
+
+      // ---------------- shortage warnings ----------------
+      let checks = null;         // what the warnings need, or null if it could not be loaded
+      let checksDone = false;    // true once the first try has finished
+      let weeklyDone = false;    // the same for the weekly plan
+
+      async function loadChecks() {
+        const [whRes, jobRes, stockRes, lineRes, poRes] = await Promise.all([
+          sb.from('locations').select('id, code').eq('type', 'warehouse').order('id').limit(1).maybeSingle(),
+          sb.from('planned_job_parts').select('item_id, qty'),
+          sb.from('inventory_levels').select('item_id, location_id, qty_on_hand'),
+          sb.from('po_line_status').select('po_id, item_id, qty_open').gt('qty_open', 0),
+          sb.from('purchase_orders').select('id, expected_date').eq('status', 'sent'),
+        ]);
+        const failed = [whRes, jobRes, stockRes, lineRes, poRes].some((r) => r.error) || !whRes.data;
+        checks = failed ? null : {
+          warehouse: whRes.data,
+          jobNeed: new Map(jobRes.data.map((j) => [j.item_id, Number(j.qty)])),
+          atWarehouse: new Map(stockRes.data.filter((l) => l.location_id === whRes.data.id)
+            .map((l) => [l.item_id, Number(l.qty_on_hand)])),
+          openLines: lineRes.data,
+          expected: new Map(poRes.data.map((po) => [po.id, po.expected_date])),
+        };
+        checksDone = true;
+        renderWarnings();
+      }
+
+      // Warning 1: planned jobs need more of a part than the warehouse has.
+      function warehouseWarning(part) {
+        const need = checks.jobNeed.get(part.item_id) || 0;
+        const have = checks.atWarehouse.get(part.item_id) || 0;
+        const short = need - have;
+        if (short <= 0) return null;
+        const code = checks.warehouse.code;
+        const inStores = Math.max(0, Number(part.on_hand) - have);
+        const move = Math.min(short, inStores);
+        let action = move > 0
+          ? `Transfer ${qty(move)} to ${code} (the stores have ${qty(inStores)}).`
+          : 'The stores have none to transfer.';
+        if (short > move) {
+          action += ` Still short ${qty(short - move)}: wait for or order more, or build fewer boards.`;
+        }
+        return { problem: `Planned jobs need ${qty(need)}; ${code} has ${qty(have)}. Short ${qty(short)} at ${code}.`, action };
+      }
+
+      // Warning 2: step 2 counts a purchase order that arrives after the part runs short.
+      function lateWarning(part) {
+        const weeks = weekly.filter((w) => w.level === 'part' && w.item_id === part.item_id
+          && w.week_start < addDays(today(), $('horizon').value) && Number(w.net) > 0);
+        if (!weeks.length) return null;
+        const short = weeks.reduce((sum, w) => sum + Number(w.net), 0);
+        const lastWeekEnd = addDays(weeks[weeks.length - 1].week_start, 7);
+        // Open POs for this part that arrive after the weeks it is short.
+        const late = checks.openLines
+          .filter((l) => l.item_id === part.item_id && (checks.expected.get(l.po_id) || '') >= lastWeekEnd)
+          .map((l) => ({ ...l, expected: checks.expected.get(l.po_id) }))
+          .sort((a, b) => a.expected.localeCompare(b.expected));
+        if (!late.length || short <= Number(part.net)) return null;
+
+        const list = late.map((l) => `${poNumber(l.po_id)} (${qty(l.qty_open)}, expected ${date(l.expected)})`).join(', ');
+        const ifOrderedToday = addDays(today(), part.lead_time_days);
+        const action = ifOrderedToday < late[0].expected
+          ? `Ordered today, more would arrive about ${date(ifOrderedToday)}, sooner than ${poNumber(late[0].po_id)}.`
+            + ' To order, type a quantity in step 2.'
+          : `A new order placed today would arrive about ${date(ifOrderedToday)}, no sooner than ${poNumber(late[0].po_id)}.`
+            + ' Ask the supplier to deliver sooner, or build fewer boards now.';
+        return {
+          problem: `Weekly plan: short ${qty(short)}, starting the week of ${date(weeks[0].week_start)}. Arrives too late: ${list}.`,
+          action,
+        };
+      }
+
+      function renderWarnings() {
+        if (!checksDone || !weeklyDone) return;   // still loading
+        if (!checks || !weekly.length) {
+          $('warn-body').innerHTML = '<p class="bad-text">The shortage checks could not be loaded. Refresh the page to try again.</p>';
+          return;
+        }
+        const found = parts.flatMap((part) => [warehouseWarning(part), lateWarning(part)]
+          .filter(Boolean).map((w) => ({ part, ...w })));
+        $('warn-body').innerHTML = found.length
+          ? `<div class="table-wrap"><table>
+              <thead><tr><th>SKU</th><th>Part</th><th>Problem</th><th>What to do</th></tr></thead>
+              <tbody>${found.map((w) => `<tr>
+                <td class="nowrap">${esc(w.part.sku)}</td><td>${esc(w.part.name)}</td>
+                <td class="bad-text">${esc(w.problem)}</td><td>${esc(w.action)}</td></tr>`).join('')}</tbody>
+            </table></div>`
+          : '<p class="ok-text">No warnings: the warehouse has the parts for planned jobs, and no part runs short while waiting for a purchase order.</p>';
       }
 
       function render() {
@@ -189,13 +290,17 @@
 
       async function loadWeekly() {
         const { data, error } = await sb.rpc('mrp_weekly', { p_weeks: 4 });
+        weeklyDone = true;
         if (error) {
           const message = error.message + ' — has sql/13_mrp_weekly.sql been run?';
           $('wb-body').innerHTML = $('wp-body').innerHTML = `<tr><td class="muted">${esc(message)}</td></tr>`;
+          weekly = [];
+          renderWarnings();
           return;
         }
         weekly = data;
         renderWeekly();
+        renderWarnings();
       }
 
       // One block of five rows per item: gross need, scheduled receipts,
